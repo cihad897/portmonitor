@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Port Monitor - Security Tool</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #0a0e17;
+            color: #e0e0e0;
+            min-height: 100vh;
+        }
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px;
+            background: #141b2b;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            border: 1px solid #1e2a45;
+        }
+        header h1 { font-size: 1.8em; }
+        header h1 span { color: #ff6b6b; }
+        .status-bar {
+            display: flex;
+            gap: 20px;
+        }
+        .status-item {
+            text-align: center;
+            padding: 10px 20px;
+            background: #0a0e17;
+            border-radius: 8px;
+        }
+        .status-item .number {
+            font-size: 2em;
+            font-weight: bold;
+            color: #ff6b6b;
+        }
+        .status-item .label {
+            font-size: 0.8em;
+            color: #888;
+        }
+
+        .section {
+            background: #141b2b;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            border: 1px solid #1e2a45;
+        }
+        .section h2 { margin-bottom: 15px; font-size: 1.2em; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #1e2a45;
+            font-size: 13px;
+        }
+        th {
+            color: #888;
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+        }
+        .suspicious {
+            background: rgba(255, 82, 82, 0.08);
+        }
+        .suspicious td {
+            color: #ff6b6b;
+        }
+        .suspicious-badge {
+            padding: 2px 8px;
+            border-radius: 10px;
+            background: rgba(255, 82, 82, 0.15);
+            color: #ff6b6b;
+            font-size: 11px;
+        }
+        .safe-badge {
+            padding: 2px 8px;
+            border-radius: 10px;
+            background: rgba(0, 230, 118, 0.15);
+            color: #00e676;
+            font-size: 11px;
+        }
+        .critical {
+            padding: 2px 8px;
+            border-radius: 10px;
+            background: rgba(255, 82, 82, 0.2);
+            color: #ff6b6b;
+            font-size: 11px;
+        }
+
+        .refresh-btn {
+            padding: 8px 20px;
+            background: linear-gradient(135deg, #ff6b6b, #ee5a24);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .refresh-btn:hover {
+            transform: scale(1.05);
+        }
+
+        .empty {
+            text-align: center;
+            padding: 30px;
+            color: #555;
+        }
+        .empty .emoji { font-size: 3em; margin-bottom: 10px; }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #444;
+            font-size: 0.85em;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🛡️ <span>Port</span> Monitor</h1>
+            <div class="status-bar">
+                <div class="status-item">
+                    <div class="number" id="connCount">0</div>
+                    <div class="label">Active Connections</div>
+                </div>
+                <div class="status-item">
+                    <div class="number" id="portCount">0</div>
+                    <div class="label">Open Ports</div>
+                </div>
+            </div>
+        </header>
+
+        <div style="text-align:right;margin-bottom:10px">
+            <button class="refresh-btn" onclick="refreshAll()">🔄 Refresh</button>
+        </div>
+
+        <div class="section">
+            <h2>🔌 Active Connections</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Status</th>
+                        <th>Local</th>
+                        <th>Remote IP</th>
+                        <th>Port</th>
+                        <th>Process</th>
+                        <th>PID</th>
+                    </tr>
+                </thead>
+                <tbody id="connTable"></tbody>
+            </table>
+        </div>
+
+        <div class="section">
+            <h2>📡 Open Ports (Listening)</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Port</th>
+                        <th>Type</th>
+                        <th>Process</th>
+                        <th>PID</th>
+                        <th>Risk</th>
+                    </tr>
+                </thead>
+                <tbody id="portTable"></tbody>
+            </table>
+        </div>
+
+        <footer>
+            Made with ❤️ by Cihad — Local security monitoring tool
+        </footer>
+    </div>
+
+    <script>
+        async function refreshConnections() {
+            try {
+                const res = await fetch('/api/connections');
+                const data = await res.json();
+                const tbody = document.getElementById('connTable');
+                document.getElementById('connCount').textContent = data.length;
+
+                if (data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6"><div class="empty"><div class="emoji">🔒</div>No active connections</div></td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = data.map(c => `
+                    <tr class="${c.suspicious ? 'suspicious' : ''}">
+                        <td>🟢</td>
+                        <td>${c.local_ip}:${c.local_port}</td>
+                        <td>${c.remote_ip} ${c.suspicious ? '<span class="suspicious-badge">⚠️ Alert</span>' : ''}</td>
+                        <td>${c.remote_port}</td>
+                        <td>${c.process}</td>
+                        <td>${c.pid}</td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        async function refreshPorts() {
+            try {
+                const res = await fetch('/api/ports');
+                const data = await res.json();
+                const tbody = document.getElementById('portTable');
+                document.getElementById('portCount').textContent = data.length;
+
+                if (data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5"><div class="empty"><div class="emoji">🔒</div>No open ports</div></td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = data.map(p => `
+                    <tr>
+                        <td><strong>${p.port}</strong></td>
+                        <td>${p.type}</td>
+                        <td>${p.process}</td>
+                        <td>${p.pid}</td>
+                        <td>${p.suspicious ? '<span class="critical">🔴 ' + p.reason + '</span>' : '<span class="safe-badge">✅ Safe</span>'}</td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        async function refreshAll() {
+            await Promise.all([refreshConnections(), refreshPorts()]);
+        }
+
+        // Refresh every 5 seconds
+        document.addEventListener('DOMContentLoaded', () => {
+            refreshAll();
+            setInterval(refreshAll, 5000);
+        });
+    </script>
+</body>
+</html>
